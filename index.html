@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Global Energy Dashboard</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0a0a0f;
+  --bg2: #14141c;
+  --bg3: #1c1c28;
+  --fg: #e0e0e8;
+  --fg2: #888894;
+  --fg3: #555560;
+  --accent: #4a9eff;
+  --green: #22c55e;
+  --red: #ef4444;
+  --orange: #f59e0b;
+  --border: rgba(255,255,255,0.08);
+}
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+#wrapper {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px 24px 48px;
+}
+
+/* Header */
+#header { margin-bottom: 24px; }
+#header h1 {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  margin-bottom: 6px;
+}
+#header .subtitle {
+  color: var(--fg2);
+  font-size: 14px;
+  max-width: 800px;
+}
+#header .subtitle a { color: var(--fg2); text-decoration: underline; }
+
+/* Controls */
+#controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+.btn-metric {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  color: var(--fg2);
+  padding: 7px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-family: inherit;
+  transition: all 0.15s;
+}
+.btn-metric:hover { border-color: rgba(255,255,255,0.2); color: var(--fg); }
+.btn-metric.active {
+  background: rgba(74,158,255,0.1);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.year-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--fg2);
+  font-size: 13px;
+}
+.year-control input[type="range"] {
+  width: 160px;
+  accent-color: var(--accent);
+}
+#yearLabel {
+  font-weight: 600;
+  color: var(--fg);
+  min-width: 36px;
+  text-align: center;
+}
+
+/* Stats grid */
+#stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.stat-block {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.stat-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--fg3);
+  margin-bottom: 4px;
+}
+.stat-big {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--fg);
+  line-height: 1.2;
+}
+.stat-sub {
+  font-size: 12px;
+  color: var(--fg2);
+  margin-top: 2px;
+}
+.stat-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--fg2);
+}
+.stat-bar-row .bar-bg {
+  flex: 1;
+  height: 6px;
+  background: var(--bg3);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.stat-bar-row .bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.3s;
+}
+.stat-list {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.stat-list-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 0;
+  color: var(--fg2);
+}
+.stat-list-item .name { color: var(--fg); }
+
+/* Canvas area */
+#canvas-container {
+  position: relative;
+  width: 100%;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+#treemap {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+}
+
+/* Legend */
+#legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+  font-size: 12px;
+  color: var(--fg2);
+}
+#legend-canvas {
+  height: 12px;
+  flex: 1;
+  max-width: 400px;
+  border-radius: 6px;
+}
+
+/* Tooltip */
+#tooltip {
+  display: none;
+  position: fixed;
+  z-index: 1000;
+  background: #1a1a28;
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 10px;
+  padding: 14px 16px;
+  max-width: 340px;
+  pointer-events: none;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+  font-size: 13px;
+}
+.tt-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+.tt-region {
+  font-size: 11px;
+  color: var(--fg2);
+  margin-bottom: 10px;
+}
+.tt-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 16px;
+  margin-bottom: 10px;
+}
+.tt-item-label { color: var(--fg3); font-size: 11px; }
+.tt-item-value { font-weight: 600; font-size: 13px; }
+.tt-mix-label { font-size: 11px; color: var(--fg3); margin-bottom: 4px; }
+.tt-mix-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+.tt-mix-bar div { height: 100%; min-width: 1px; }
+.tt-mix-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 10px;
+  color: var(--fg2);
+}
+.tt-mix-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 8px; height: 8px;
+  border-radius: 2px;
+  margin-right: 3px;
+  vertical-align: middle;
+}
+
+/* Footer */
+#footer {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--fg3);
+  text-align: center;
+}
+</style>
+</head>
+<body>
+<div id="wrapper">
+  <div id="header">
+    <h1>Global Energy Dashboard</h1>
+    <p class="subtitle">
+      Interactive treemap of energy production and consumption across 218 countries.
+      Tile size = energy consumption. Color = selected metric.
+      Data from <a href="https://github.com/owid/energy-data" target="_blank">Our World in Data</a> (CC BY).
+    </p>
+  </div>
+
+  <div id="controls">
+    <button class="btn-metric active" data-mode="consumption">Consumption</button>
+    <button class="btn-metric" data-mode="production">Production</button>
+    <button class="btn-metric" data-mode="cons_growth">Consumption Growth</button>
+    <button class="btn-metric" data-mode="prod_growth">Production Growth</button>
+    <button class="btn-metric" data-mode="ren_share">Renewables %</button>
+    <button class="btn-metric" data-mode="per_capita">Per Capita</button>
+    <button class="btn-metric" data-mode="gdp">GDP</button>
+    <button class="btn-metric" data-mode="gdp_pc">GDP/Capita</button>
+    <button class="btn-metric" data-mode="gdp_growth">Econ Growth</button>
+    <button class="btn-metric" data-mode="inflation">Inflation</button>
+    <div class="year-control">
+      <span>Year</span>
+      <input type="range" id="yearSlider" min="2000" max="2024" value="2024">
+      <span id="yearLabel">2024</span>
+    </div>
+  </div>
+
+  <div id="stats"></div>
+
+  <div id="canvas-container">
+    <canvas id="treemap"></canvas>
+  </div>
+
+  <div id="legend">
+    <span id="legendLow"></span>
+    <canvas id="legend-canvas"></canvas>
+    <span id="legendHigh"></span>
+  </div>
+
+  <div id="tooltip">
+    <div class="tt-title" id="ttTitle"></div>
+    <div class="tt-region" id="ttRegion"></div>
+    <div class="tt-grid" id="ttGrid"></div>
+    <div class="tt-mix-label">Energy Mix</div>
+    <div class="tt-mix-bar" id="ttMixBar"></div>
+    <div class="tt-mix-legend" id="ttMixLegend"></div>
+  </div>
+
+  <div id="footer">
+    <div id="source-info"></div>
+  </div>
+</div>
+
+<script>
+// ─── Global State ─────────────────────────────────────────────────────────────
+let DATA = null;
+let currentYear = 2024;
+let colorMode = "consumption";
+let rects = [];
+let hoveredRect = null;
+
+const canvas = document.getElementById("treemap");
+const ctx = canvas.getContext("2d");
+const dpr = window.devicePixelRatio || 1;
+
+// ─── Color Modes ──────────────────────────────────────────────────────────────
+const MIX_COLORS = {
+  coal: "#6b7280", oil: "#a855f7", gas: "#f59e0b",
+  nuclear: "#ef4444", hydro: "#3b82f6", solar: "#facc15",
+  wind: "#22d3ee", bio: "#22c55e"
+};
+
+const COLOR_MODES = {
+  consumption: {
+    label: "Energy Consumption (TWh)",
+    legendLow: "Low", legendHigh: "High",
+    stops: ["#0c1445", "#1e40af", "#0ea5e9", "#facc15", "#ef4444"],
+    fn: (d) => logNorm(d.cons, 1, 45000),
+    size: (d) => d.cons || 0
+  },
+  production: {
+    label: "Energy Production (TWh)",
+    legendLow: "Low", legendHigh: "High",
+    stops: ["#1a1a2e", "#92400e", "#f97316", "#fbbf24", "#fef08a"],
+    fn: (d) => logNorm(d.prod || 0, 1, 45000),
+    size: (d) => d.prod || 0
+  },
+  cons_growth: {
+    label: "Consumption Growth (% YoY)",
+    legendLow: "Declining", legendHigh: "Growing",
+    stops: ["#dc2626", "#fbbf24", "#16a34a"],
+    fn: (d) => clamp01((getGrowth(d, "cons_growth") + 20) / 40),
+    size: (d) => d.cons || 0
+  },
+  prod_growth: {
+    label: "Production Growth (% YoY)",
+    legendLow: "Declining", legendHigh: "Growing",
+    stops: ["#dc2626", "#fbbf24", "#16a34a"],
+    fn: (d) => clamp01((getGrowth(d, "prod_growth") + 20) / 40),
+    size: (d) => d.prod || 0
+  },
+  ren_share: {
+    label: "Renewables Share (%)",
+    legendLow: "0%", legendHigh: "100%",
+    stops: ["#78350f", "#d97706", "#facc15", "#22c55e", "#15803d"],
+    fn: (d) => clamp01((d.ren_share || 0) / 100),
+    size: (d) => d.cons || 0
+  },
+  per_capita: {
+    label: "Energy per Capita (kWh)",
+    legendLow: "Low", legendHigh: "High",
+    stops: ["#1e1b4b", "#4338ca", "#818cf8", "#fbbf24", "#ef4444"],
+    fn: (d) => logNorm(d.cons_pc || 0, 500, 250000),
+    size: (d) => d.pop || 0
+  },
+  gdp: {
+    label: "GDP (trillion $)",
+    legendLow: "Low", legendHigh: "High",
+    stops: ["#0c1445", "#1e40af", "#0ea5e9", "#facc15", "#ef4444"],
+    fn: (d) => logNorm(d.gdp || 0, 1e9, 30e12),
+    size: (d) => d.gdp || 0
+  },
+  gdp_pc: {
+    label: "GDP per Capita ($)",
+    legendLow: "Low", legendHigh: "High",
+    stops: ["#1e1b4b", "#4338ca", "#818cf8", "#fbbf24", "#ef4444"],
+    fn: (d) => logNorm(d.gdp_pc || 0, 500, 150000),
+    size: (d) => d.pop || 0
+  },
+  gdp_growth: {
+    label: "Economic Growth (% YoY)",
+    legendLow: "Declining", legendHigh: "Growing",
+    stops: ["#dc2626", "#fbbf24", "#16a34a"],
+    fn: (d) => clamp01((getGrowth(d, "gdp_growth") + 15) / 30),
+    size: (d) => d.gdp || 0
+  },
+  inflation: {
+    label: "Inflation (% YoY)",
+    legendLow: "Deflation", legendHigh: "High Inflation",
+    stops: ["#3b82f6", "#22c55e", "#facc15", "#f97316", "#dc2626"],
+    fn: (d) => { const v = d.inflation != null ? d.inflation : 0; return clamp01((v + 2) / 22); },
+    size: (d) => d.gdp || 0
+  }
+};
+
+function getGrowth(d, key) {
+  let v = d[key];
+  if (v == null) v = 0;
+  return v;
+}
+
+// ─── Utilities ────────────────────────────────────────────────────────────────
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function clamp01(v) { return clamp(v, 0, 1); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function logNorm(v, lo, hi) {
+  if (v <= 0) return 0;
+  const logV = Math.log(Math.max(v, lo));
+  const logLo = Math.log(lo);
+  const logHi = Math.log(hi);
+  return clamp01((logV - logLo) / (logHi - logLo));
+}
+
+function hexToRgb(hex) {
+  hex = hex.replace("#", "");
+  return [parseInt(hex.substring(0,2),16), parseInt(hex.substring(2,4),16), parseInt(hex.substring(4,6),16)];
+}
+
+function interpolateStops(stops, t) {
+  t = clamp01(t);
+  const n = stops.length - 1;
+  const i = Math.min(Math.floor(t * n), n - 1);
+  const f = t * n - i;
+  const c1 = hexToRgb(stops[i]);
+  const c2 = hexToRgb(stops[i + 1]);
+  return [
+    Math.round(lerp(c1[0], c2[0], f)),
+    Math.round(lerp(c1[1], c2[1], f)),
+    Math.round(lerp(c1[2], c2[2], f))
+  ];
+}
+
+function colorForRect(d) {
+  const mode = COLOR_MODES[colorMode];
+  const t = mode.fn(d);
+  const rgb = interpolateStops(mode.stops, t);
+  return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+}
+
+function formatTWh(v) {
+  if (v == null) return "N/A";
+  if (v >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, "") + "k TWh";
+  if (v >= 1) return v.toFixed(1).replace(/\.0$/, "") + " TWh";
+  return (v * 1000).toFixed(0) + " GWh";
+}
+
+function formatPct(v) {
+  if (v == null) return "N/A";
+  return (v >= 0 ? "+" : "") + v.toFixed(1) + "%";
+}
+
+function formatNum(v) {
+  if (v == null) return "N/A";
+  if (v >= 1e9) return (v / 1e9).toFixed(1) + "B";
+  if (v >= 1e6) return (v / 1e6).toFixed(1) + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + "K";
+  return v.toFixed(0);
+}
+
+function formatKWh(v) {
+  if (v == null) return "N/A";
+  return formatNum(v) + " kWh";
+}
+
+function formatUSD(v) {
+  if (v == null) return "N/A";
+  if (v >= 1e12) return "$" + (v / 1e12).toFixed(1) + "T";
+  if (v >= 1e9) return "$" + (v / 1e9).toFixed(1) + "B";
+  if (v >= 1e6) return "$" + (v / 1e6).toFixed(1) + "M";
+  return "$" + v.toFixed(0);
+}
+
+function debounce(fn, ms) {
+  let t;
+  return function(...args) { clearTimeout(t); t = setTimeout(() => fn.apply(this, args), ms); };
+}
+
+// ─── Squarified Treemap ──────────────────────────────────────────────────────
+function worstAspect(areas, side) {
+  // Given a list of pixel areas to lay along 'side', compute worst aspect ratio
+  const total = areas.reduce((s, a) => s + a, 0);
+  const extent = total / side; // thickness of this row
+  let worst = 0;
+  for (const a of areas) {
+    const d = a / extent; // length along side
+    const r = Math.max(extent / d, d / extent);
+    if (r > worst) worst = r;
+  }
+  return worst;
+}
+
+function squarify(items, x, y, w, h) {
+  if (items.length === 0 || w <= 0 || h <= 0) return [];
+  const totalValue = items.reduce((s, d) => s + d.value, 0);
+  if (totalValue <= 0) return [];
+
+  // Convert values to pixel areas
+  const scale = (w * h) / totalValue;
+  const sorted = items.slice().sort((a, b) => b.value - a.value);
+  const areas = sorted.map(d => d.value * scale);
+
+  const out = [];
+  let cx = x, cy = y, cw = w, ch = h;
+  let idx = 0;
+
+  while (idx < sorted.length) {
+    const side = Math.min(cw, ch);
+    if (side <= 0) break;
+
+    // Build row greedily
+    const rowAreas = [areas[idx]];
+    const rowItems = [sorted[idx]];
+    let worst = worstAspect(rowAreas, side);
+
+    for (let i = idx + 1; i < sorted.length; i++) {
+      const testAreas = rowAreas.concat(areas[i]);
+      const testWorst = worstAspect(testAreas, side);
+      if (testWorst > worst) break;
+      rowAreas.push(areas[i]);
+      rowItems.push(sorted[i]);
+      worst = testWorst;
+    }
+
+    // Layout the row
+    const rowTotal = rowAreas.reduce((s, a) => s + a, 0);
+    const rowExtent = rowTotal / side; // thickness
+    let offset = 0;
+    const isH = cw >= ch;
+
+    for (let j = 0; j < rowItems.length; j++) {
+      const itemLen = rowAreas[j] / rowExtent; // length along side
+      if (isH) {
+        out.push({ ...rowItems[j], rx: cx, ry: cy + offset, rw: rowExtent, rh: itemLen });
+      } else {
+        out.push({ ...rowItems[j], rx: cx + offset, ry: cy, rw: itemLen, rh: rowExtent });
+      }
+      offset += itemLen;
+    }
+
+    if (isH) { cx += rowExtent; cw -= rowExtent; }
+    else { cy += rowExtent; ch -= rowExtent; }
+    idx += rowItems.length;
+  }
+  return out;
+}
+
+// ─── Layout ──────────────────────────────────────────────────────────────────
+// Economic-only modes that don't require energy consumption data
+const ECON_MODES = new Set(["gdp", "gdp_pc", "gdp_growth", "inflation"]);
+
+function getCountriesForYear(year) {
+  const result = [];
+  const countries = DATA.countries;
+  const econOnly = ECON_MODES.has(colorMode);
+  for (const iso in countries) {
+    const c = countries[iso];
+    const yd = c.years[String(year)];
+    if (!yd) continue;
+    if (econOnly) {
+      // For economic modes, require at least GDP or inflation
+      if (!yd.gdp && yd.inflation == null) continue;
+    } else {
+      // For energy modes, require consumption
+      if (!yd.cons || yd.cons <= 0) continue;
+    }
+    result.push({ iso, name: c.name, region: c.region, ...yd });
+  }
+  return result;
+}
+
+function layoutTreemap() {
+  const cList = getCountriesForYear(currentYear);
+  if (cList.length === 0) { rects = []; return; }
+
+  const container = document.getElementById("canvas-container");
+  const W = container.clientWidth;
+  const H = Math.round(W * 0.5);
+  canvas.style.height = H + "px";
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Get size function for current mode
+  const sizeFn = COLOR_MODES[colorMode].size;
+
+  // Group by region
+  const regionMap = {};
+  for (const c of cList) {
+    const sv = sizeFn(c);
+    if (sv <= 0) continue;
+    if (!regionMap[c.region]) regionMap[c.region] = { region: c.region, countries: [], total: 0 };
+    regionMap[c.region].countries.push(c);
+    regionMap[c.region].total += sv;
+  }
+  const regions = Object.values(regionMap).sort((a, b) => b.total - a.total);
+
+  // First level: regions
+  const PAD = 3;
+  const regionItems = regions.map(r => ({ value: r.total, region: r.region, countries: r.countries }));
+  const regionRects = squarify(regionItems, PAD, PAD, W - PAD * 2, H - PAD * 2);
+
+  // Second level: countries within each region
+  rects = [];
+  for (const rr of regionRects) {
+    const innerPad = 2;
+    const ix = rr.rx + innerPad;
+    const iy = rr.ry + innerPad;
+    const iw = rr.rw - innerPad * 2;
+    const ih = rr.rh - innerPad * 2;
+    if (iw <= 0 || ih <= 0) continue;
+
+    const countryItems = rr.countries.map(c => ({ value: sizeFn(c), ...c }));
+    const cRects = squarify(countryItems, ix, iy, iw, ih);
+    for (const cr of cRects) {
+      cr._regionRect = rr; // reference for region label
+      rects.push(cr);
+    }
+  }
+}
+
+// ─── Rendering ───────────────────────────────────────────────────────────────
+function render() {
+  const W = canvas.width / dpr;
+  const H = canvas.height / dpr;
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = "#08080e";
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw tiles
+  for (const r of rects) {
+    const pad = 0.5;
+    const x = r.rx + pad, y = r.ry + pad;
+    const w = r.rw - pad * 2, h = r.rh - pad * 2;
+    if (w <= 0 || h <= 0) continue;
+
+    ctx.fillStyle = colorForRect(r);
+    ctx.fillRect(x, y, w, h);
+
+    // Border
+    ctx.strokeStyle = "rgba(0,0,0,0.6)";
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(x, y, w, h);
+
+    // Text
+    if (w > 36 && h > 18) {
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      const fontSize = clamp(Math.min(w, h) * 0.18, 8, 14);
+      ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const label = w > 60 ? r.name : r.iso;
+      const maxChars = Math.floor(w / (fontSize * 0.55));
+      const truncated = label.length > maxChars ? label.substring(0, maxChars - 1) + "…" : label;
+      ctx.fillText(truncated, x + w / 2, y + h / 2 - (h > 30 ? fontSize * 0.4 : 0));
+
+      // Metric value
+      if (h > 30 && w > 44) {
+        ctx.fillStyle = "rgba(255,255,255,0.55)";
+        const smallFont = clamp(fontSize * 0.75, 7, 11);
+        ctx.font = `400 ${smallFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        const val = getMetricText(r);
+        ctx.fillText(val, x + w / 2, y + h / 2 + fontSize * 0.55);
+      }
+    }
+  }
+
+  // Highlight hovered
+  if (hoveredRect) {
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(hoveredRect.rx, hoveredRect.ry, hoveredRect.rw, hoveredRect.rh);
+  }
+}
+
+function getMetricText(d) {
+  switch (colorMode) {
+    case "consumption": return formatTWh(d.cons);
+    case "production": return formatTWh(d.prod);
+    case "cons_growth": return formatPct(d.cons_growth);
+    case "prod_growth": return formatPct(d.prod_growth);
+    case "ren_share": return (d.ren_share != null ? d.ren_share.toFixed(0) + "%" : "N/A");
+    case "per_capita": return formatKWh(d.cons_pc);
+    case "gdp": return formatUSD(d.gdp);
+    case "gdp_pc": return d.gdp_pc != null ? "$" + formatNum(d.gdp_pc) : "N/A";
+    case "gdp_growth": return formatPct(getGrowth(d, "gdp_growth"));
+    case "inflation": return d.inflation != null ? d.inflation.toFixed(1) + "%" : "N/A";
+    default: return "";
+  }
+}
+
+// ─── Legend ───────────────────────────────────────────────────────────────────
+function renderLegend() {
+  const mode = COLOR_MODES[colorMode];
+  document.getElementById("legendLow").textContent = mode.legendLow;
+  document.getElementById("legendHigh").textContent = mode.legendHigh;
+
+  const lc = document.getElementById("legend-canvas");
+  const lctx = lc.getContext("2d");
+  const w = lc.clientWidth;
+  lc.width = w * dpr;
+  lc.height = 12 * dpr;
+  lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  for (let x = 0; x < w; x++) {
+    const t = x / (w - 1);
+    const rgb = interpolateStops(mode.stops, t);
+    lctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+    lctx.fillRect(x, 0, 1, 12);
+  }
+}
+
+// ─── Stats ───────────────────────────────────────────────────────────────────
+function getAllCountriesForYear(year) {
+  // Get all countries that have ANY data for this year (energy or economic)
+  const result = [];
+  const countries = DATA.countries;
+  for (const iso in countries) {
+    const c = countries[iso];
+    const yd = c.years[String(year)];
+    if (!yd) continue;
+    result.push({ iso, name: c.name, region: c.region, ...yd });
+  }
+  return result;
+}
+
+function renderStats() {
+  const cList = getAllCountriesForYear(currentYear);
+  const hasEnergy = cList.some(c => c.cons > 0);
+  const totalCons = cList.reduce((s, c) => s + (c.cons || 0), 0);
+  const totalProd = cList.reduce((s, c) => s + (c.prod || 0), 0);
+
+  // Determine primary source for this year
+  const srcCounts = {};
+  for (const c of cList) {
+    const s = c.src || "unknown";
+    srcCounts[s] = (srcCounts[s] || 0) + 1;
+  }
+  const primarySrc = Object.entries(srcCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "N/A";
+
+  // Weighted avg consumption growth
+  let wgSum = 0, wgWeight = 0;
+  for (const c of cList) {
+    if (c.cons_growth != null) { wgSum += c.cons_growth * c.cons; wgWeight += c.cons; }
+  }
+  const avgConsGrowth = wgWeight > 0 ? wgSum / wgWeight : 0;
+
+  // Weighted renewables share
+  let renSum = 0, renWeight = 0;
+  for (const c of cList) {
+    if (c.ren_share != null) { renSum += c.ren_share * c.cons; renWeight += c.cons; }
+  }
+  const globalRenShare = renWeight > 0 ? renSum / renWeight : 0;
+
+  // Top growing (min 10 TWh)
+  const significant = cList.filter(c => c.cons >= 10 && c.cons_growth != null);
+  significant.sort((a, b) => (b.cons_growth || 0) - (a.cons_growth || 0));
+  const topGrowing = significant.slice(0, 5);
+  const topDeclining = significant.slice(-5).reverse();
+
+  // Weighted avg production growth
+  let pgSum = 0, pgWeight = 0;
+  for (const c of cList) {
+    if (c.prod_growth != null && c.prod) { pgSum += c.prod_growth * c.prod; pgWeight += c.prod; }
+  }
+  const avgProdGrowth = pgWeight > 0 ? pgSum / pgWeight : 0;
+
+  // Global GDP
+  const totalGDP = cList.reduce((s, c) => s + (c.gdp || 0), 0);
+
+  // Weighted avg GDP growth
+  let gdpgSum = 0, gdpgWeight = 0;
+  for (const c of cList) {
+    if (c.gdp_growth != null && c.gdp) { gdpgSum += c.gdp_growth * c.gdp; gdpgWeight += c.gdp; }
+  }
+  const avgGdpGrowth = gdpgWeight > 0 ? gdpgSum / gdpgWeight : 0;
+
+  // Weighted avg inflation (GDP-weighted)
+  let infSum = 0, infWeight = 0;
+  for (const c of cList) {
+    if (c.inflation != null && c.gdp) { infSum += c.inflation * c.gdp; infWeight += c.gdp; }
+  }
+  const avgInflation = infWeight > 0 ? infSum / infWeight : 0;
+
+  // Top economic growth (min $10B GDP to filter noise)
+  const econSignificant = cList.filter(c => c.gdp >= 1e10 && c.gdp_growth != null);
+  econSignificant.sort((a, b) => (b.gdp_growth || 0) - (a.gdp_growth || 0));
+  const topEconGrowing = econSignificant.slice(0, 5);
+
+  // Top inflation (min $10B GDP)
+  const infSignificant = cList.filter(c => c.gdp >= 1e10 && c.inflation != null);
+  infSignificant.sort((a, b) => (b.inflation || 0) - (a.inflation || 0));
+  const topInflation = infSignificant.slice(0, 5);
+
+  // Energy mix global
+  const globalMix = { coal: 0, oil: 0, gas: 0, nuclear: 0, hydro: 0, solar: 0, wind: 0, bio: 0 };
+  for (const c of cList) {
+    if (c.mix) {
+      for (const k in globalMix) {
+        globalMix[k] += c.mix[k] || 0;
+      }
+    }
+  }
+  const mixTotal = Object.values(globalMix).reduce((s, v) => s + v, 0);
+
+  const srcBadge = `<span style="display:inline-block;font-size:9px;padding:1px 5px;border-radius:3px;background:var(--border);color:var(--fg2);margin-left:6px;vertical-align:middle">${primarySrc}</span>`;
+  const naBlock = '<div class="stat-big" style="color:var(--fg3)">N/A</div>';
+
+  const statsEl = document.getElementById("stats");
+  statsEl.innerHTML = `
+    <div class="stat-block">
+      <div class="stat-label">Global Consumption</div>
+      ${hasEnergy ? `<div class="stat-big">${formatTWh(totalCons)}</div>` : naBlock}
+      <div class="stat-sub">${cList.length} countries &middot; ${currentYear}${srcBadge}</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Consumption Growth</div>
+      ${hasEnergy ? `<div class="stat-big" style="color:${avgConsGrowth >= 0 ? "var(--green)" : "var(--red)"}">${formatPct(avgConsGrowth)}</div>` : naBlock}
+      <div class="stat-sub">${hasEnergy ? "Consumption-weighted" : "No energy data for " + currentYear}</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Global Production (Fossil)</div>
+      ${hasEnergy ? `<div class="stat-big">${formatTWh(totalProd)}</div>` : naBlock}
+      <div class="stat-sub">Coal + Oil + Gas</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Production Growth</div>
+      ${hasEnergy ? `<div class="stat-big" style="color:${avgProdGrowth >= 0 ? "var(--green)" : "var(--red)"}">${formatPct(avgProdGrowth)}</div>` : naBlock}
+      <div class="stat-sub">${hasEnergy ? "Production-weighted" : "No energy data for " + currentYear}</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Renewables Share</div>
+      ${hasEnergy ? `<div class="stat-big" style="color:var(--green)">${globalRenShare.toFixed(1)}%</div>
+      <div class="stat-sub">of primary energy</div>
+      ${renderMixBar(globalMix, mixTotal)}` : `${naBlock}<div class="stat-sub">No energy data for ${currentYear}</div>`}
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Global GDP</div>
+      <div class="stat-big">${formatUSD(totalGDP)}</div>
+      <div class="stat-sub">${econSignificant.length} countries with data</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">GDP Growth</div>
+      <div class="stat-big" style="color:${avgGdpGrowth >= 0 ? "var(--green)" : "var(--red)"}">${formatPct(avgGdpGrowth)}</div>
+      <div class="stat-sub">GDP-weighted</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Global Inflation</div>
+      <div class="stat-big" style="color:${avgInflation > 5 ? "var(--red)" : avgInflation > 3 ? "var(--yellow, #facc15)" : "var(--green)"}">${avgInflation.toFixed(1)}%</div>
+      <div class="stat-sub">GDP-weighted avg</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">${hasEnergy ? "Top Growing (Energy)" : "Top Econ Growth"}</div>
+      <div class="stat-list">${hasEnergy ?
+        topGrowing.map(c => `<div class="stat-list-item"><span class="name">${c.iso}</span><span style="color:var(--green)">${formatPct(c.cons_growth)}</span></div>`).join("") :
+        topEconGrowing.map(c => `<div class="stat-list-item"><span class="name">${c.iso}</span><span style="color:var(--green)">${formatPct(c.gdp_growth)}</span></div>`).join("")
+      }</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">${hasEnergy ? "Top Declining (Energy)" : "Lowest Inflation"}</div>
+      <div class="stat-list">${hasEnergy ?
+        topDeclining.map(c => `<div class="stat-list-item"><span class="name">${c.iso}</span><span style="color:var(--red)">${formatPct(c.cons_growth)}</span></div>`).join("") :
+        infSignificant.slice(-5).reverse().map(c => `<div class="stat-list-item"><span class="name">${c.iso}</span><span style="color:var(--green)">${c.inflation.toFixed(1)}%</span></div>`).join("")
+      }</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Top Econ Growth</div>
+      <div class="stat-list">${topEconGrowing.map(c => `<div class="stat-list-item"><span class="name">${c.iso}</span><span style="color:var(--green)">${formatPct(c.gdp_growth)}</span></div>`).join("")}</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Highest Inflation</div>
+      <div class="stat-list">${topInflation.map(c => `<div class="stat-list-item"><span class="name">${c.iso}</span><span style="color:var(--red)">${c.inflation.toFixed(1)}%</span></div>`).join("")}</div>
+    </div>
+  `;
+}
+
+function renderMixBar(mix, total) {
+  if (total <= 0) return "";
+  const sources = ["coal", "oil", "gas", "nuclear", "hydro", "solar", "wind", "bio"];
+  let html = '<div style="display:flex;height:8px;border-radius:4px;overflow:hidden;margin-top:8px">';
+  for (const s of sources) {
+    const pct = ((mix[s] || 0) / total) * 100;
+    if (pct < 0.3) continue;
+    html += `<div style="width:${pct}%;background:${MIX_COLORS[s]}" title="${s}: ${pct.toFixed(1)}%"></div>`;
+  }
+  html += "</div>";
+  html += '<div style="display:flex;flex-wrap:wrap;gap:4px 10px;font-size:10px;color:var(--fg2);margin-top:4px">';
+  for (const s of sources) {
+    const pct = ((mix[s] || 0) / total) * 100;
+    if (pct < 0.5) continue;
+    html += `<span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${MIX_COLORS[s]};vertical-align:middle;margin-right:2px"></span>${s} ${pct.toFixed(0)}%</span>`;
+  }
+  html += "</div>";
+  return html;
+}
+
+// ─── Tooltip ─────────────────────────────────────────────────────────────────
+const tooltip = document.getElementById("tooltip");
+
+function showTooltip(d, mx, my) {
+  tooltip.style.display = "block";
+  document.getElementById("ttTitle").textContent = d.name + " (" + d.iso + ")";
+  document.getElementById("ttRegion").textContent = d.region + (d.src ? " · Source: " + d.src : "");
+
+  const grid = document.getElementById("ttGrid");
+  const items = [
+    ["Consumption", formatTWh(d.cons)],
+    ["Production", formatTWh(d.prod)],
+    ["Cons Growth", formatPct(d.cons_growth)],
+    ["Prod Growth", formatPct(d.prod_growth)],
+    ["Per Capita", formatKWh(d.cons_pc)],
+    ["Renewables", d.ren_share != null ? d.ren_share.toFixed(1) + "%" : "N/A"],
+    ["Population", formatNum(d.pop)],
+    ["Electricity", formatTWh(d.elec_gen)],
+    ["GDP", formatUSD(d.gdp)],
+    ["GDP/Capita", d.gdp_pc != null ? "$" + formatNum(d.gdp_pc) : "N/A"],
+    ["Econ Growth", formatPct(d.gdp_growth)],
+    ["Inflation", d.inflation != null ? d.inflation.toFixed(1) + "%" : "N/A"],
+  ];
+  grid.innerHTML = items.map(([l, v]) =>
+    `<div class="tt-item-label">${l}</div><div class="tt-item-value">${v}</div>`
+  ).join("");
+
+  // Mix bar
+  const mixBar = document.getElementById("ttMixBar");
+  const mixLegend = document.getElementById("ttMixLegend");
+  if (d.mix && Object.keys(d.mix).length > 0) {
+    const total = Object.values(d.mix).reduce((s, v) => s + v, 0);
+    const sources = ["coal", "oil", "gas", "nuclear", "hydro", "solar", "wind", "bio"];
+    mixBar.innerHTML = sources.map(s => {
+      const pct = total > 0 ? ((d.mix[s] || 0) / total) * 100 : 0;
+      return pct > 0.3 ? `<div style="width:${pct}%;background:${MIX_COLORS[s]}"></div>` : "";
+    }).join("");
+    mixLegend.innerHTML = sources.map(s => {
+      const pct = total > 0 ? ((d.mix[s] || 0) / total) * 100 : 0;
+      return pct > 0.5 ? `<span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${MIX_COLORS[s]};vertical-align:middle;margin-right:2px"></span>${s} ${pct.toFixed(0)}%</span>` : "";
+    }).join("");
+  } else {
+    mixBar.innerHTML = "";
+    mixLegend.innerHTML = '<span style="color:var(--fg3)">No mix data</span>';
+  }
+
+  // Position
+  const pad = 16;
+  let tx = mx + pad;
+  let ty = my + pad;
+  const tw = 340, th = 300;
+  if (tx + tw > window.innerWidth - pad) tx = mx - tw - pad;
+  if (ty + th > window.innerHeight - pad) ty = Math.max(pad, window.innerHeight - th - pad);
+  tooltip.style.left = tx + "px";
+  tooltip.style.top = ty + "px";
+}
+
+function hideTooltip() {
+  tooltip.style.display = "none";
+}
+
+// ─── Interaction ─────────────────────────────────────────────────────────────
+function hitTest(mx, my) {
+  for (let i = rects.length - 1; i >= 0; i--) {
+    const r = rects[i];
+    if (mx >= r.rx && mx < r.rx + r.rw && my >= r.ry && my < r.ry + r.rh) return r;
+  }
+  return null;
+}
+
+canvas.addEventListener("mousemove", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left);
+  const my = (e.clientY - rect.top);
+  const hit = hitTest(mx, my);
+
+  if (hit !== hoveredRect) {
+    hoveredRect = hit;
+    render();
+  }
+  if (hit) {
+    showTooltip(hit, e.clientX, e.clientY);
+  } else {
+    hideTooltip();
+  }
+});
+
+canvas.addEventListener("mouseleave", () => {
+  hoveredRect = null;
+  render();
+  hideTooltip();
+});
+
+// Metric buttons
+document.querySelectorAll(".btn-metric").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".btn-metric").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    colorMode = btn.dataset.mode;
+    layoutTreemap();
+    render();
+    renderLegend();
+    renderStats();
+  });
+});
+
+// Year slider
+const yearSlider = document.getElementById("yearSlider");
+const yearLabel = document.getElementById("yearLabel");
+yearSlider.addEventListener("input", () => {
+  currentYear = +yearSlider.value;
+  yearLabel.textContent = currentYear;
+  updateAll();
+});
+
+// Resize
+window.addEventListener("resize", debounce(() => {
+  layoutTreemap();
+  render();
+  renderLegend();
+}, 150));
+
+// ─── Init ────────────────────────────────────────────────────────────────────
+function updateAll() {
+  layoutTreemap();
+  render();
+  renderLegend();
+  renderStats();
+}
+
+async function init() {
+  try {
+    const resp = await fetch("energy_data.json");
+    DATA = await resp.json();
+  } catch (err) {
+    document.getElementById("stats").innerHTML =
+      '<div class="stat-block" style="grid-column:1/-1;color:var(--red)">Failed to load energy_data.json. Run <code>python3 prepare_data.py</code> first, then serve with <code>python3 -m http.server</code></div>';
+    return;
+  }
+
+  // Set year range from data — default to latest year with good coverage
+  yearSlider.max = DATA.years[DATA.years.length - 1];
+  yearSlider.min = DATA.years[0];
+  // Find latest year with > 150 countries having consumption data
+  currentYear = DATA.latest_year;
+  for (let y = DATA.latest_year; y >= DATA.years[0]; y--) {
+    let count = 0;
+    for (const iso in DATA.countries) {
+      const yd = DATA.countries[iso].years[String(y)];
+      if (yd && yd.cons > 0) count++;
+    }
+    if (count >= 150) { currentYear = y; break; }
+  }
+  yearSlider.value = currentYear;
+  yearLabel.textContent = currentYear;
+
+  // Populate footer with data sources
+  const src = DATA.sources || {};
+  const parts = [];
+  if (src.energy) parts.push(`Energy: <a href="${src.energy.url}" target="_blank">${src.energy.name}</a> (${src.energy.frequency}, through ${src.energy.latest_year})`);
+  if (src.gdp) parts.push(`GDP: <a href="${src.gdp.url}" target="_blank">${src.gdp.name}</a> (${src.gdp.frequency}, through ${src.gdp.latest_year})`);
+  if (src.forecast) parts.push(`Forecasts: <a href="${src.forecast.url}" target="_blank">${src.forecast.name}</a> (${src.forecast.frequency}, through ${src.forecast.latest_year})`);
+  parts.push(`Generated: ${DATA.generated}`);
+  parts.push(`<code>python3 prepare_data.py</code> to refresh`);
+  document.getElementById("source-info").innerHTML = parts.join(" &middot; ");
+
+  updateAll();
+}
+
+init();
+</script>
+</body>
+</html>
