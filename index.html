@@ -173,6 +173,41 @@ a:hover { text-decoration: underline; }
   cursor: crosshair;
 }
 
+/* Forecast grid (5 mini-mosaics side-by-side) */
+#forecastGrid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  padding: 6px;
+}
+.fcast-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.fcast-year-label {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg2);
+  padding: 6px 0 4px;
+  letter-spacing: 0.5px;
+}
+.fcast-canvas {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+  border-radius: 4px;
+}
+#btnForecast.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+@media (max-width: 900px) {
+  #forecastGrid { grid-template-columns: repeat(2, 1fr); }
+}
+
 /* Legend */
 #legend {
   display: flex;
@@ -279,17 +314,19 @@ a:hover { text-decoration: underline; }
     <button class="btn-metric" data-mode="gdp_pc">GDP/Capita</button>
     <button class="btn-metric" data-mode="gdp_growth">Econ Growth</button>
     <button class="btn-metric" data-mode="inflation">Inflation</button>
-    <div class="year-control">
+    <div class="year-control" id="yearControl">
       <span>Year</span>
-      <input type="range" id="yearSlider" min="2000" max="2028" value="2026">
+      <input type="range" id="yearSlider" min="2000" max="2029" value="2026">
       <span id="yearLabel">2026</span>
     </div>
+    <button id="btnForecast" class="btn-metric" style="margin-left:12px">Forecast 2025-29</button>
   </div>
 
   <div id="stats"></div>
 
   <div id="canvas-container">
     <canvas id="treemap"></canvas>
+    <div id="forecastGrid" style="display:none;"></div>
   </div>
 
   <div id="legend">
@@ -319,6 +356,9 @@ let currentYear = 2026;
 let colorMode = "consumption";
 let rects = [];
 let hoveredRect = null;
+let forecastView = false;
+const FORECAST_YEARS = [2025, 2026, 2027, 2028, 2029];
+let fcastRects = {};  // {year: [rects]}
 
 const canvas = document.getElementById("treemap");
 const ctx = canvas.getContext("2d");
@@ -915,6 +955,10 @@ function showTooltip(d, mx, my) {
   tooltip.style.display = "block";
   document.getElementById("ttTitle").textContent = d.name + " (" + d.iso + ")";
   document.getElementById("ttRegion").textContent = d.region + (d.src ? " · Source: " + d.src : "");
+  // Restore default tooltip layout (may have been changed by forecast tooltip)
+  document.querySelector(".tt-mix-label").style.display = "";
+  const grid0 = document.getElementById("ttGrid");
+  grid0.style.gridTemplateColumns = "";
 
   const grid = document.getElementById("ttGrid");
   const items = [
@@ -1032,10 +1076,139 @@ window.addEventListener("resize", debounce(() => {
 
 // ─── Init ────────────────────────────────────────────────────────────────────
 function updateAll() {
-  layoutTreemap();
-  render();
+  if (forecastView) {
+    layoutForecastGrid();
+    renderForecastGrid();
+  } else {
+    layoutTreemap();
+    render();
+  }
   renderLegend();
   renderStats();
+}
+
+// ─── Forecast View (5 mini-mosaics for 2025-2029) ───────────────────────────
+function layoutForecastGrid() {
+  fcastRects = {};
+  const container = document.getElementById("forecastGrid");
+  // Build a cell per year
+  container.innerHTML = "";
+  for (const yr of FORECAST_YEARS) {
+    const cell = document.createElement("div");
+    cell.className = "fcast-cell";
+    cell.innerHTML = `
+      <div class="fcast-year-label">${yr}</div>
+      <canvas class="fcast-canvas" data-year="${yr}"></canvas>
+    `;
+    container.appendChild(cell);
+  }
+
+  // Each mini-mosaic gets its own rects — reuse region→country squarify
+  for (const yr of FORECAST_YEARS) {
+    const cvs = container.querySelector(`canvas[data-year="${yr}"]`);
+    const W = cvs.clientWidth;
+    const H = Math.max(Math.round(W * 1.6), 280);  // taller aspect for narrow columns
+    cvs.style.height = H + "px";
+    cvs.width = W * dpr;
+    cvs.height = H * dpr;
+    const lctx = cvs.getContext("2d");
+    lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const cList = getCountriesForYearRaw(yr);
+    if (cList.length === 0) { fcastRects[yr] = []; continue; }
+
+    const sizeFn = COLOR_MODES[colorMode].size;
+    const regionMap = {};
+    for (const c of cList) {
+      const sv = sizeFn(c);
+      if (sv <= 0) continue;
+      if (!regionMap[c.region]) regionMap[c.region] = { region: c.region, countries: [], total: 0 };
+      regionMap[c.region].countries.push(c);
+      regionMap[c.region].total += sv;
+    }
+    const regions = Object.values(regionMap).sort((a, b) => b.total - a.total);
+    const PAD = 2;
+    const regionItems = regions.map(r => ({ value: r.total, region: r.region, countries: r.countries }));
+    const regionRects = squarify(regionItems, PAD, PAD, W - PAD * 2, H - PAD * 2);
+
+    const yrRects = [];
+    for (const rr of regionRects) {
+      const innerPad = 1;
+      const ix = rr.rx + innerPad, iy = rr.ry + innerPad;
+      const iw = rr.rw - innerPad * 2, ih = rr.rh - innerPad * 2;
+      if (iw <= 0 || ih <= 0) continue;
+      const countryItems = rr.countries.map(c => ({ value: sizeFn(c), ...c }));
+      const cRects = squarify(countryItems, ix, iy, iw, ih);
+      for (const cr of cRects) {
+        cr._year = yr;
+        yrRects.push(cr);
+      }
+    }
+    fcastRects[yr] = yrRects;
+  }
+}
+
+function renderForecastGrid() {
+  const container = document.getElementById("forecastGrid");
+  for (const yr of FORECAST_YEARS) {
+    const cvs = container.querySelector(`canvas[data-year="${yr}"]`);
+    if (!cvs) continue;
+    const lctx = cvs.getContext("2d");
+    const W = cvs.width / dpr, H = cvs.height / dpr;
+    lctx.clearRect(0, 0, W, H);
+    lctx.fillStyle = "#08080e";
+    lctx.fillRect(0, 0, W, H);
+
+    const rs = fcastRects[yr] || [];
+    for (const r of rs) {
+      const pad = 0.5;
+      const x = r.rx + pad, y = r.ry + pad;
+      const w = r.rw - pad * 2, h = r.rh - pad * 2;
+      if (w <= 0 || h <= 0) continue;
+      lctx.fillStyle = colorForRect(r);
+      lctx.fillRect(x, y, w, h);
+      lctx.strokeStyle = "rgba(0,0,0,0.6)";
+      lctx.lineWidth = 0.5;
+      lctx.strokeRect(x, y, w, h);
+
+      // Labels for larger tiles only (mini-map is dense)
+      if (w > 28 && h > 16) {
+        lctx.fillStyle = "rgba(255,255,255,0.9)";
+        const fontSize = clamp(Math.min(w, h) * 0.22, 7, 11);
+        lctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        lctx.textAlign = "center";
+        lctx.textBaseline = "middle";
+        lctx.fillText(r.iso, x + w / 2, y + h / 2);
+      }
+    }
+
+    // Highlight hovered country across all years
+    if (hoveredRect) {
+      for (const r of rs) {
+        if (r.iso === hoveredRect.iso) {
+          lctx.strokeStyle = "#fff";
+          lctx.lineWidth = 2;
+          lctx.strokeRect(r.rx, r.ry, r.rw, r.rh);
+          break;
+        }
+      }
+    }
+  }
+}
+
+function getCountriesForYearRaw(year) {
+  // Used by forecast view — doesn't filter by colorMode (always economic data)
+  const result = [];
+  const countries = DATA.countries;
+  for (const iso in countries) {
+    const c = countries[iso];
+    const yd = c.years[String(year)];
+    if (!yd) continue;
+    // For forecast view, always require GDP or inflation
+    if (!yd.gdp && yd.inflation == null) continue;
+    result.push({ iso, name: c.name, region: c.region, ...yd });
+  }
+  return result;
 }
 
 async function init() {
@@ -1069,12 +1242,126 @@ async function init() {
   const parts = [];
   if (src.energy) parts.push(`Energy: <a href="${src.energy.url}" target="_blank">${src.energy.name}</a> (${src.energy.frequency}, through ${src.energy.latest_year})`);
   if (src.gdp) parts.push(`GDP: <a href="${src.gdp.url}" target="_blank">${src.gdp.name}</a> (${src.gdp.frequency}, through ${src.gdp.latest_year})`);
-  if (src.forecast) parts.push(`Forecasts: <a href="${src.forecast.url}" target="_blank">${src.forecast.name}</a> (${src.forecast.frequency}, through ${src.forecast.latest_year})`);
+  if (src.forecast) parts.push(`Forecasts: <a href="${src.forecast.url}" target="_blank">${src.forecast.name}</a> (${src.forecast.frequency}, ${FORECAST_YEARS[0]}-${src.forecast.latest_year})`);
   parts.push(`Generated: ${DATA.generated}`);
   parts.push(`<code>python3 prepare_data.py</code> to refresh`);
   document.getElementById("source-info").innerHTML = parts.join(" &middot; ");
 
+  // ── Forecast view toggle ──
+  const btnForecast = document.getElementById("btnForecast");
+  const yearControl = document.getElementById("yearControl");
+  const treemapCanvas = document.getElementById("treemap");
+  const fgrid = document.getElementById("forecastGrid");
+
+  btnForecast.addEventListener("click", () => {
+    forecastView = !forecastView;
+    btnForecast.classList.toggle("active", forecastView);
+    if (forecastView) {
+      // Switch to forecast: hide slider, show grid, force econ mode if energy mode
+      yearControl.style.display = "none";
+      treemapCanvas.style.display = "none";
+      fgrid.style.display = "grid";
+      if (!ECON_MODES.has(colorMode)) {
+        document.querySelectorAll(".btn-metric").forEach(b => b.classList.remove("active"));
+        document.querySelector('[data-mode="gdp"]').classList.add("active");
+        colorMode = "gdp";
+      }
+    } else {
+      yearControl.style.display = "";
+      treemapCanvas.style.display = "";
+      fgrid.style.display = "none";
+    }
+    updateAll();
+  });
+
+  // Mouse handling for forecast canvases
+  fgrid.addEventListener("mousemove", (e) => {
+    const target = e.target;
+    if (!target.classList || !target.classList.contains("fcast-canvas")) {
+      hideTooltip();
+      return;
+    }
+    const yr = parseInt(target.dataset.year);
+    const r = target.getBoundingClientRect();
+    const mx = e.clientX - r.left;
+    const my = e.clientY - r.top;
+    const rs = fcastRects[yr] || [];
+    let hit = null;
+    for (let i = rs.length - 1; i >= 0; i--) {
+      const rc = rs[i];
+      if (mx >= rc.rx && mx < rc.rx + rc.rw && my >= rc.ry && my < rc.ry + rc.rh) {
+        hit = rc;
+        break;
+      }
+    }
+    if (hit !== hoveredRect) {
+      hoveredRect = hit;
+      renderForecastGrid();
+    }
+    if (hit) {
+      showForecastTooltip(hit, e.clientX, e.clientY);
+    } else {
+      hideTooltip();
+    }
+  });
+
+  fgrid.addEventListener("mouseleave", () => {
+    hoveredRect = null;
+    renderForecastGrid();
+    hideTooltip();
+  });
+
+  // Re-layout forecast grid on resize
+  window.addEventListener("resize", debounce(() => {
+    if (forecastView) {
+      layoutForecastGrid();
+      renderForecastGrid();
+    }
+  }, 150));
+
   updateAll();
+}
+
+function showForecastTooltip(d, mx, my) {
+  tooltip.style.display = "block";
+  document.getElementById("ttTitle").textContent = d.name + " (" + d.iso + ")";
+  document.getElementById("ttRegion").textContent = d.region + " · IMF WEO Forecast";
+
+  // Build trajectory table
+  const grid = document.getElementById("ttGrid");
+  const country = DATA.countries[d.iso];
+  const rows = [["Year", "GDP", "Growth", "Inflation"]];
+  for (const yr of FORECAST_YEARS) {
+    const yd = country.years[String(yr)] || {};
+    rows.push([
+      String(yr),
+      yd.gdp != null ? formatUSD(yd.gdp) : "—",
+      yd.gdp_growth != null ? formatPct(yd.gdp_growth) : "—",
+      yd.inflation != null ? yd.inflation.toFixed(1) + "%" : "—",
+    ]);
+  }
+  grid.innerHTML = rows.map((row, i) => {
+    const labelStyle = i === 0 ? "font-weight:600;color:var(--fg)" : "";
+    const valStyle = i === 0 ? "font-weight:600;color:var(--fg)" : "";
+    return row.map((cell, j) =>
+      `<div class="${j === 0 ? 'tt-item-label' : 'tt-item-value'}" style="${j === 0 ? labelStyle : valStyle};grid-column:${j === 0 ? '1/2' : ''}">${cell}</div>`
+    ).join("");
+  }).join("");
+  grid.style.gridTemplateColumns = "50px 1fr 1fr 1fr";
+
+  document.getElementById("ttMixBar").innerHTML = "";
+  document.getElementById("ttMixLegend").innerHTML = "";
+  document.querySelector(".tt-mix-label").style.display = "none";
+
+  // Position
+  const pad = 16;
+  let tx = mx + pad;
+  let ty = my + pad;
+  const tw = 360, th = 260;
+  if (tx + tw > window.innerWidth - pad) tx = mx - tw - pad;
+  if (ty + th > window.innerHeight - pad) ty = Math.max(pad, window.innerHeight - th - pad);
+  tooltip.style.left = tx + "px";
+  tooltip.style.top = ty + "px";
 }
 
 init();
