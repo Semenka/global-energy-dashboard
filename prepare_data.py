@@ -583,13 +583,13 @@ def main():
     raw = parse_csv(csv_path)
 
     try:
-        wb_data = build_wb_lookup(MIN_YEAR, 2026, force=args.force)
+        wb_data = build_wb_lookup(MIN_YEAR, 2028, force=args.force)
     except Exception as e:
         print(f"Warning: World Bank download failed ({e}), using OWID GDP only")
         wb_data = {}
 
     try:
-        imf_data = download_imf_forecasts(MIN_YEAR, 2026)
+        imf_data = download_imf_forecasts(MIN_YEAR, 2028)
     except Exception as e:
         print(f"Warning: IMF download failed ({e}), skipping forecasts")
         imf_data = {}
