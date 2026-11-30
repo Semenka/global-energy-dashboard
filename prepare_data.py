@@ -37,6 +37,10 @@ IMF_INDICATORS = {
     "NGDPD": "imf_gdp",         # Nominal GDP (billions USD)
     "PPPPC": "imf_gdp_pc",      # GDP per capita PPP (USD)
     "LP": "imf_pop",            # Population (millions)
+    "LUR": "unemployment",      # Unemployment rate (% of labor force)
+    "BCA_NGDPD": "ca_balance",  # Current account balance (% of GDP)
+    "GGXWDG_NGDP": "gov_debt",  # General government gross debt (% of GDP)
+    "GGXCNL_NGDP": "fiscal_balance",  # Government net lending/borrowing (% of GDP)
 }
 IMF_URL_TEMPLATE = "https://www.imf.org/external/datamapper/api/v1/{indicator}?periods={periods}"
 IMF_CACHE_DIR = "wb_cache"
@@ -455,6 +459,12 @@ def build_output(raw_countries, wb_data=None, imf_data=None):
                             yd[field] = imf_year[field]
                             if "IMF" not in yd["_src"]:
                                 yd["_src"] += "+IMF"
+                # Always pull new IMF-only indicators (unemployment, debt, fiscal balance, current account)
+                for field in ("unemployment", "ca_balance", "gov_debt", "fiscal_balance"):
+                    if field in imf_year:
+                        yd[field] = imf_year[field]
+                        if "IMF" not in yd["_src"]:
+                            yd["_src"] += "+IMF"
                 years_data[yr] = yd
                 all_years.add(yr)
                 latest_year = max(latest_year, yr)
@@ -489,6 +499,10 @@ def build_output(raw_countries, wb_data=None, imf_data=None):
                 yd["gdp_pc"] = imf_yr["imf_gdp_pc"]
             if "imf_pop" in imf_yr:
                 yd["pop"] = int(imf_yr["imf_pop"] * 1e6)  # IMF gives millions
+            # New IMF indicators
+            for field in ("unemployment", "ca_balance", "gov_debt", "fiscal_balance"):
+                if field in imf_yr:
+                    yd[field] = imf_yr[field]
             years_data[yr] = yd
             all_years.add(yr)
             latest_year = max(latest_year, yr)
